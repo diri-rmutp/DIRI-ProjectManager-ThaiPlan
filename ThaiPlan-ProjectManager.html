@@ -772,7 +772,16 @@ const state = {
 
 /* ------------------------------ Date utils ------------------------------ */
 function toISO(d){ const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), dd=String(d.getDate()).padStart(2,'0'); return `${y}-${m}-${dd}`; }
-function fromISO(s){ const [y,m,d] = s.split('-').map(Number); return new Date(y, m-1, d); }
+function fromISO(s){
+  // Accept a plain "YYYY-MM-DD" string, but also tolerate a full ISO datetime
+  // (e.g. "2026-08-13T17:00:00.000Z") — this can happen when a date string
+  // round-trips through Google Sheets, which silently converts strings that
+  // look like dates into real Date cells; when that Date is later serialized
+  // back to JSON it becomes a full ISO datetime instead of a plain date.
+  const m = String(s ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m){ const d = stripTime(new Date()); return d; } // fall back to today rather than producing an Invalid Date, which can hang date-stepping loops elsewhere
+  return new Date(parseInt(m[1],10), parseInt(m[2],10)-1, parseInt(m[3],10));
+}
 function stripTime(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
 function addDays(d,n){ const r = new Date(d); r.setDate(r.getDate()+n); return r; }
 function isWeekend(d){ const w=d.getDay(); return w===0||w===6; }
@@ -1457,7 +1466,7 @@ function renderGanttHeader(){
       d = addDays(d,1);
     }
   } else if(state.viewScale==='week'){
-    let d = new Date(start); while(d.getDay()!==1) d = addDays(d,-1);
+    let d = new Date(start); let _guard=0; while(d.getDay()!==1 && _guard++<8) d = addDays(d,-1);
     while(d<=end){
       const x = dateToX(d);
       const t = document.createElementNS(ns,'text'); t.setAttribute('x', x+4); t.setAttribute('y', 37); t.setAttribute('class','gantt-label-minor');
@@ -1466,7 +1475,7 @@ function renderGanttHeader(){
       d = addDays(d,7);
     }
   } else {
-    let d = new Date(start); while(d.getDay()!==1) d = addDays(d,-1);
+    let d = new Date(start); let _guard=0; while(d.getDay()!==1 && _guard++<8) d = addDays(d,-1);
     while(d<=end){
       const x = dateToX(d);
       const l = document.createElementNS(ns,'line'); l.setAttribute('x1',x); l.setAttribute('x2',x); l.setAttribute('y1',22); l.setAttribute('y2',HEADER_H); l.setAttribute('class','gantt-tick-minor'); svg.appendChild(l);
@@ -1870,7 +1879,11 @@ function saveProjectFile(){
 }
 function applyProjectPayload(payload){
   state.projectName = payload.projectName || 'โครงการใหม่';
-  state.projectStart = payload.projectStart || toISO(stripTime(new Date()));
+  // Normalize to a plain "yyyy-MM-dd" string — payload.projectStart may come
+  // back as a full ISO datetime (e.g. from Google Sheets auto-converting a
+  // date-like string into a real Date cell), which would otherwise leak an
+  // un-normalized value into the date <input> and other string comparisons.
+  state.projectStart = payload.projectStart ? toISO(fromISO(payload.projectStart)) : toISO(stripTime(new Date()));
   state.skipWeekends = payload.skipWeekends !== false;
   state.resources = payload.resources || [];
   state.tasks = (payload.tasks||[]).map(t=>newTask(t));
