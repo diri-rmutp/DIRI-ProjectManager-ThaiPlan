@@ -1069,6 +1069,7 @@ function initLayout(){
       <button data-view="report">รายงาน</button>
     </div>
     <div class="spacer"></div>
+    <button class="btn ghost small" id="btnThemeToggle" title="สลับโหมดสีขาว/ดำ">🌙 โหมดมืด</button>
     <button class="btn small" id="btnCloudSync" title="ทำงานร่วมกับผู้อื่นผ่าน Google Sheets">☁ ทำงานคนเดียว</button>
     <select id="zoomSelect" class="btn small">
       <option value="day">รายวัน</option>
@@ -1118,12 +1119,29 @@ function initLayout(){
 
   wireTopbarEvents();
   wireScrollSync();
+  applyTheme(currentTheme());
+}
+
+/* --------------------------------- Theme (light/dark) --------------------------------- */
+function currentTheme(){
+  const explicit = document.documentElement.dataset.theme;
+  if(explicit==='light' || explicit==='dark') return explicit;
+  return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+}
+function applyTheme(theme){
+  document.documentElement.dataset.theme = theme;
+  const btn = document.getElementById('btnThemeToggle');
+  if(btn) btn.textContent = theme==='dark' ? '☀ โหมดสว่าง' : '🌙 โหมดมืด';
+}
+function toggleTheme(){
+  applyTheme(currentTheme()==='dark' ? 'light' : 'dark');
 }
 
 function wireTopbarEvents(){
   const $ = (id)=>document.getElementById(id);
   $('projectNameInput').addEventListener('input', e=>{ state.projectName = e.target.value; });
   $('projectStartInput').addEventListener('change', e=>{ state.projectStart = e.target.value || state.projectStart; render(); });
+  $('btnThemeToggle').addEventListener('click', toggleTheme);
   $('btnAddTask').addEventListener('click', ()=>addTask(false));
   $('btnAddMilestone').addEventListener('click', ()=>addTask(true));
   $('btnIndent').addEventListener('click', indentSelected);
@@ -2001,6 +2019,9 @@ function loadProjectFile(file){
  * not conflict-free like Google Docs: if two people edit within the same
  * poll window, whichever save reaches the server last overwrites the other.
  */
+// ลิงก์ Google Apps Script Web App เริ่มต้น — ฝังไว้ในแอปเพื่อให้เปิดลิงก์แอปแล้ว
+// เชื่อมต่อและแสดงข้อมูลของ Google Sheet นี้ให้อัตโนมัติทันที โดยไม่ต้องวางลิงก์เอง
+const DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycby-px5m0J81I1va0sFQQfOOBTUDQDLozkCg7MhFKuGC72m-r1smNz_z-9OH4YxXaY5h/exec';
 const CLOUD_POLL_MS = 5000;
 const CLOUD_PUSH_DEBOUNCE_MS = 1500;
 let cloudPollTimer = null;
@@ -2072,7 +2093,7 @@ function openCloudModal(){
         แล้ววางลิงก์ Web App ที่ได้ไว้ด้านล่าง
       </div>
       <div class="row"><label>ชื่อของคุณ (แสดงให้คนอื่นเห็นเวลาคุณบันทึก)</label><input id="cloudNameInput" placeholder="เช่น สมชาย" value="${escapeHtml(state.cloudName||'')}"></div>
-      <div class="row"><label>ลิงก์ Web App (…/exec)</label><input id="cloudUrlInput" placeholder="https://script.google.com/macros/s/xxxx/exec"></div>
+      <div class="row"><label>ลิงก์ Web App (…/exec)</label><input id="cloudUrlInput" placeholder="https://script.google.com/macros/s/xxxx/exec" value="${escapeHtml(DEFAULT_CLOUD_URL)}"></div>
       <div class="actions">
         <button class="btn ghost" id="btnModalCancel">ยกเลิก</button>
         <button class="btn primary" id="btnCloudConnect">เชื่อมต่อ</button>
@@ -2144,6 +2165,37 @@ async function cloudConnect(url, name){
     state.cloudStatus = 'error';
     state.cloudError = err.message;
     toast('เชื่อมต่อ Google Sheets ไม่สำเร็จ: '+err.message);
+  }
+  updateCloudButton();
+}
+
+// เชื่อมต่อกับ Google Sheets ที่ฝังลิงก์ไว้ในแอปโดยอัตโนมัติตอนเปิดหน้าเว็บ — ไม่ต้อง
+// ถามยืนยันแบบ cloudConnect() (ซึ่งใช้ตอนผู้ใช้กดเชื่อมต่อเอง) เพราะข้อมูลในเครื่องยัง
+// เป็นโครงการว่างเปล่าใหม่ตอนเปิดแอป จึงโหลดข้อมูลจากคลาวด์มาแสดงได้เลยโดยไม่เสี่ยงทับข้อมูล
+async function autoConnectCloud(){
+  if(!DEFAULT_CLOUD_URL) return;
+  state.cloudUrl = DEFAULT_CLOUD_URL;
+  state.cloudName = state.cloudName || 'ผู้ใช้งาน';
+  state.cloudStatus = 'connecting';
+  state.cloudError = '';
+  updateCloudButton();
+  try{
+    const data = await cloudFetch(DEFAULT_CLOUD_URL, { method:'GET' });
+    const remote = data.project || {};
+    cloudApplyingRemote = true;
+    applyProjectPayload(remote);
+    state.cloudRev = remote.rev || 0;
+    cloudApplyingRemote = false;
+    state.cloudStatus = 'synced';
+    state.cloudLastSyncAt = new Date();
+    render();
+    startCloudPolling();
+  } catch(err){
+    console.error(err);
+    state.cloudUrl = null; // ให้ผู้ใช้ยังทำงานคนเดียวต่อได้ ถ้าเชื่อมต่ออัตโนมัติไม่สำเร็จ
+    state.cloudStatus = 'error';
+    state.cloudError = err.message;
+    toast('เชื่อมต่อ Google Sheets อัตโนมัติไม่สำเร็จ: '+err.message);
   }
   updateCloudButton();
 }
@@ -2248,6 +2300,7 @@ function boot(){
   computeSchedule();
   switchView('gantt');
   render();
+  autoConnectCloud(); // เชื่อมต่อ Google Sheets ที่ฝังไว้ในแอปทันทีที่เปิดหน้า
 }
 document.addEventListener('DOMContentLoaded', boot);
 
