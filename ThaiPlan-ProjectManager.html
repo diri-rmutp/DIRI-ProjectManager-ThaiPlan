@@ -748,7 +748,7 @@ const SERIES = ['--series-1','--series-2','--series-3','--series-4','--series-5'
 
 /* ------------------------------- State ---------------------------------- */
 const state = {
-  projectName: 'โครงการพัฒนาเว็บไซต์องค์กร',
+  projectName: 'โครงการใหม่',
   projectStart: null,
   skipWeekends: true,
   viewScale: 'week',
@@ -1413,10 +1413,38 @@ function scaleDayWidth(){ return state.viewScale==='day' ? 44 : state.viewScale=
 function computeGanttRange(){
   let start = stripTime(state._projectStart || fromISO(state.projectStart));
   let end = stripTime(state._projectFinish || addDays(start,10));
-  start = addDays(start,-3); end = addDays(end,4);
+  if(state.viewScale==='month'){
+    // Zoomed all the way out: show the whole calendar year(s) the project
+    // falls in, split into 4 quarters each, so the annual picture is visible
+    // at a glance instead of a narrow sliver around the task dates.
+    start = new Date(start.getFullYear(), 0, 1);
+    end = new Date(end.getFullYear(), 11, 31);
+  } else if(state.viewScale==='week'){
+    // Show a broader ~4-month window (starting from the project's start
+    // month) so the weekly view gives more surrounding context too, not
+    // just a tight band around the task dates.
+    const s = new Date(start.getFullYear(), start.getMonth(), 1);
+    start = s;
+    const e = new Date(s.getFullYear(), s.getMonth()+4, 0);
+    end = e>end ? e : addDays(end,4);
+  } else {
+    start = addDays(start,-3); end = addDays(end,4);
+  }
   const today = stripTime(new Date());
   if(today<start) start = addDays(today,-3);
   if(today>end) end = addDays(today,3);
+  // Stretch the timeline to at least fill the visible width of the Gantt
+  // pane, so a short project doesn't leave a large dead blank area to the
+  // right of the chart — extra days are simply appended past the project
+  // finish (the pane still scrolls normally if content is even wider).
+  const dayWidth = scaleDayWidth();
+  const paneEl = document.getElementById('ganttBodyScroll');
+  const paneWidth = paneEl ? paneEl.clientWidth : 0;
+  if(paneWidth>0){
+    const totalDays = Math.round((end-start)/DAY_MS)+1;
+    const neededDays = Math.ceil(paneWidth/dayWidth);
+    if(totalDays<neededDays) end = addDays(end, neededDays-totalDays);
+  }
   return {start,end};
 }
 function dateToX(d){ return Math.round((stripTime(d) - ganttRangeStart) / DAY_MS) * ganttDayWidth; }
@@ -1437,7 +1465,41 @@ function renderGanttHeader(){
   const ns = 'http://www.w3.org/2000/svg';
   const bg = document.createElementNS(ns,'rect'); bg.setAttribute('width',width); bg.setAttribute('height',HEADER_H); bg.setAttribute('fill','var(--header-bg)');
   svg.appendChild(bg);
-  // major row: months
+
+  if(state.viewScale==='month'){
+    // At the "month" zoom level, group the major row by quarter (ไตรมาส)
+    // and the minor row by month — this reads far better than raw weekly
+    // tick marks once each day is only a few pixels wide.
+    let q = new Date(start.getFullYear(), Math.floor(start.getMonth()/3)*3, 1);
+    while(q<=end){
+      const qStart = q;
+      const qEnd = new Date(q.getFullYear(), q.getMonth()+3, 0);
+      const segStart = qStart<start?start:qStart;
+      const segEnd = qEnd>end?end:qEnd;
+      const x1 = dateToX(segStart), x2 = dateToX(segEnd)+ganttDayWidth;
+      const qNum = Math.floor(q.getMonth()/3)+1;
+      const label = document.createElementNS(ns,'text'); label.setAttribute('x', x1+6); label.setAttribute('y', 15); label.setAttribute('class','gantt-label-major');
+      label.textContent = `ไตรมาส ${qNum} ปี ${q.getFullYear()+543}`;
+      svg.appendChild(label);
+      const line = document.createElementNS(ns,'line'); line.setAttribute('x1',x1); line.setAttribute('x2',x1); line.setAttribute('y1',0); line.setAttribute('y2',HEADER_H); line.setAttribute('class','gantt-tick-major');
+      svg.appendChild(line);
+      q = new Date(q.getFullYear(), q.getMonth()+3, 1);
+    }
+    const midline = document.createElementNS(ns,'line'); midline.setAttribute('x1',0); midline.setAttribute('x2',width); midline.setAttribute('y1',22); midline.setAttribute('y2',22); midline.setAttribute('class','gantt-tick-major');
+    svg.appendChild(midline);
+    let d = new Date(start.getFullYear(), start.getMonth(), 1);
+    while(d<=end){
+      const segStart = d<start?start:d;
+      const x = dateToX(segStart);
+      const t = document.createElementNS(ns,'text'); t.setAttribute('x', x+4); t.setAttribute('y', 37); t.setAttribute('class','gantt-label-minor');
+      t.textContent = `${TH_MONTHS[d.getMonth()]} ${String(d.getFullYear()+543).slice(-2)}`; svg.appendChild(t);
+      const l = document.createElementNS(ns,'line'); l.setAttribute('x1',x); l.setAttribute('x2',x); l.setAttribute('y1',22); l.setAttribute('y2',HEADER_H); l.setAttribute('class','gantt-tick-minor'); svg.appendChild(l);
+      d = new Date(d.getFullYear(), d.getMonth()+1, 1);
+    }
+    return;
+  }
+
+  // major row: months (day / week zoom levels)
   let cur = new Date(start);
   while(cur<=end){
     const monthStart = new Date(cur.getFullYear(), cur.getMonth(), 1);
@@ -1465,19 +1527,12 @@ function renderGanttHeader(){
       const l = document.createElementNS(ns,'line'); l.setAttribute('x1',x); l.setAttribute('x2',x); l.setAttribute('y1',22); l.setAttribute('y2',HEADER_H); l.setAttribute('class','gantt-tick-minor'); svg.appendChild(l);
       d = addDays(d,1);
     }
-  } else if(state.viewScale==='week'){
+  } else { // 'week'
     let d = new Date(start); let _guard=0; while(d.getDay()!==1 && _guard++<8) d = addDays(d,-1);
     while(d<=end){
       const x = dateToX(d);
       const t = document.createElementNS(ns,'text'); t.setAttribute('x', x+4); t.setAttribute('y', 37); t.setAttribute('class','gantt-label-minor');
       t.textContent = `สัปดาห์ ${fmtDateShort(d)}`; svg.appendChild(t);
-      const l = document.createElementNS(ns,'line'); l.setAttribute('x1',x); l.setAttribute('x2',x); l.setAttribute('y1',22); l.setAttribute('y2',HEADER_H); l.setAttribute('class','gantt-tick-minor'); svg.appendChild(l);
-      d = addDays(d,7);
-    }
-  } else {
-    let d = new Date(start); let _guard=0; while(d.getDay()!==1 && _guard++<8) d = addDays(d,-1);
-    while(d<=end){
-      const x = dateToX(d);
       const l = document.createElementNS(ns,'line'); l.setAttribute('x1',x); l.setAttribute('x2',x); l.setAttribute('y1',22); l.setAttribute('y2',HEADER_H); l.setAttribute('class','gantt-tick-minor'); svg.appendChild(l);
       d = addDays(d,7);
     }
@@ -1541,7 +1596,7 @@ function renderGanttBody(){
   // main tasks (level 0) just get a bolder outline/label to show grouping.
   state.tasks.forEach((t,i)=>{
     const isMain = t.level===0;
-    const barH = isMain ? BAR_H+6 : BAR_H;
+    const barH = isMain ? BAR_H : BAR_H;
     const y = i*ROW_H + (ROW_H-barH)/2;
     const g = document.createElementNS(ns,'g'); g.style.cursor='pointer';
     g.addEventListener('click', ()=>selectTask(t.id));
@@ -1553,6 +1608,28 @@ function renderGanttBody(){
       poly.setAttribute('class', 'milestone-diamond' + (t._critical && state.showCriticalPath?' critical-ms':''));
       g.appendChild(poly);
       const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', cx+s+6); label.setAttribute('y', cy); label.setAttribute('class','bar-label'+(isMain?' bar-label-main':''));
+      label.textContent = t.name; g.appendChild(label);
+    } else if(isMain){
+      // Main (top-level, non-indented) tasks render as a classic "summary
+      // bar" bracket: a flat top with a solid pointed tail dropping down at
+      // each end, so main tasks read differently from sub-task bars at a
+      // glance without implying they're a rolled-up aggregate.
+      const x1 = dateToX(t._start), x2 = dateToX(addDays(t._finish,1));
+      const w = Math.max(x2-x1, 4);
+      const critical = state.showCriticalPath && t._critical;
+      const tipW = Math.min(6, w/3);
+      const waistY = y + barH*0.62;
+      const bracket = document.createElementNS(ns,'polygon');
+      bracket.setAttribute('points', [
+        [x1,y], [x1+w,y], [x1+w,y+barH], [x1+w-tipW,waistY], [x1+tipW,waistY], [x1,y+barH]
+      ].map(p=>p.join(',')).join(' '));
+      bracket.setAttribute('id','bar-full-'+t.id);
+      bracket.setAttribute('class', (critical?'bar-critical':'bar-normal')+' bar-bracket');
+      g.appendChild(bracket);
+      const outline = document.createElementNS(ns,'polygon');
+      outline.setAttribute('points', bracket.getAttribute('points'));
+      outline.setAttribute('class','bar-outline bar-outline-main'); g.appendChild(outline);
+      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label bar-label-main');
       label.textContent = t.name; g.appendChild(label);
     } else {
       const x1 = dateToX(t._start), x2 = dateToX(addDays(t._finish,1));
@@ -1567,8 +1644,8 @@ function renderGanttBody(){
       prog.setAttribute('class','bar-progress');
       g.appendChild(prog);
       const outline = document.createElementNS(ns,'rect'); outline.setAttribute('x',x1); outline.setAttribute('y',y); outline.setAttribute('width',w); outline.setAttribute('height',barH); outline.setAttribute('rx',4);
-      outline.setAttribute('class','bar-outline'+(isMain?' bar-outline-main':'')); g.appendChild(outline);
-      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label'+(isMain?' bar-label-main':''));
+      outline.setAttribute('class','bar-outline'); g.appendChild(outline);
+      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label');
       label.textContent = t.name; g.appendChild(label);
     }
     svg.appendChild(g);
@@ -2154,8 +2231,19 @@ async function cloudPush(manual){
 }
 
 /* ================================== BOOT ==================================== */
+function seedEmptyProject(){
+  const today = stripTime(new Date());
+  const wd = today.getDay();
+  const daysUntilMonday = (8 - wd) % 7; // 0 if already Monday
+  const mon = addDays(today, daysUntilMonday);
+  state.projectStart = toISO(mon);
+  state.tasks = [];
+  state.resources = [];
+  state.selectedTaskId = null;
+}
+
 function boot(){
-  seedSampleProject();
+  seedEmptyProject();
   initLayout();
   computeSchedule();
   switchView('gantt');
