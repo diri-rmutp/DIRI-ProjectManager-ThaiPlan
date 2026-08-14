@@ -621,6 +621,23 @@ table#taskTable tbody tr.main-row .name-cell input{font-weight:700;}
 table#taskTable tbody tr.critical-row td.dur-cell,
 table#taskTable tbody tr.critical-row td.start-cell,
 table#taskTable tbody tr.critical-row td.finish-cell{color:var(--status-critical);}
+table#taskTable tbody tr.done-row{background:color-mix(in srgb, var(--status-good) 8%, var(--surface-1));}
+table#taskTable tbody tr.done-row.main-row{background:color-mix(in srgb, var(--status-good) 14%, var(--header-bg));}
+table#taskTable tbody tr.done-row:hover{background:color-mix(in srgb, var(--status-good) 16%, var(--surface-1));}
+table#taskTable tbody tr.done-row .row-icon{color:var(--status-good);}
+table#taskTable tbody tr.done-row .name-cell input{color:var(--status-good);text-decoration:line-through;text-decoration-thickness:1.5px;text-decoration-color:color-mix(in srgb, var(--status-good) 55%, transparent);}
+.done-check{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--status-good);color:#fff;font-size:10px;font-weight:700;margin-left:6px;flex:none;}
+table#taskTable tbody tr.hold-row{background:color-mix(in srgb, var(--status-warning) 10%, var(--surface-1));}
+table#taskTable tbody tr.hold-row.main-row{background:color-mix(in srgb, var(--status-warning) 18%, var(--header-bg));}
+table#taskTable tbody tr.hold-row:hover{background:color-mix(in srgb, var(--status-warning) 20%, var(--surface-1));}
+table#taskTable tbody tr.hold-row .row-icon{color:var(--status-warning);}
+td.status-cell{padding:0 6px;}
+select.status-select{width:100%;height:26px;border-radius:6px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);font-size:11.5px;padding:0 4px;outline:none;}
+select.status-select:focus{box-shadow:0 0 0 1.5px var(--accent);}
+select.status-select.st-not_started{color:var(--text-muted);}
+select.status-select.st-in_progress{color:var(--accent);font-weight:600;}
+select.status-select.st-done{color:var(--status-good);font-weight:700;border-color:color-mix(in srgb, var(--status-good) 45%, var(--border));}
+select.status-select.st-on_hold{color:var(--status-warning);font-weight:700;border-color:color-mix(in srgb, var(--status-warning) 45%, var(--border));}
 td .cell-input{
   width:100%;height:var(--row-h);border:none;background:transparent;color:var(--text-primary);
   padding:0 8px;font-size:12.5px;outline:none;
@@ -635,6 +652,12 @@ td.name-cell{position:relative;}
 td.pct-cell input[type=range]{width:60px;vertical-align:middle;accent-color:var(--accent);}
 .pct-label{font-size:11px;color:var(--text-secondary);margin-left:4px;font-variant-numeric:tabular-nums;}
 .row-select-handle{cursor:grab;color:var(--text-muted);}
+.res-picker-btn{width:100%;height:var(--row-h);border:none;background:transparent;color:var(--text-primary);padding:0 8px;font-size:12.5px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:5px;}
+.res-picker-btn:hover{background:color-mix(in srgb, var(--accent) 10%, transparent);}
+.res-picker-btn.empty{color:var(--text-muted);}
+.res-pick-item{display:flex;align-items:center;gap:8px;padding:7px 6px;font-size:12.5px;cursor:pointer;border-radius:6px;}
+.res-pick-item:hover{background:var(--header-bg);}
+.res-pick-item input[type=checkbox]{margin:0;accent-color:var(--accent);}
 
 /* Gantt pane */
 #ganttPane{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--surface-1);}
@@ -651,11 +674,15 @@ svg#ganttHeaderSvg{display:block;}
 .gantt-today{stroke:var(--status-critical);stroke-width:1.5;stroke-dasharray:4 3;}
 .bar-normal{fill:var(--series-1);}
 .bar-critical{fill:var(--status-critical);}
+.bar-done{fill:var(--status-good);}
+.bar-hold{fill:var(--status-warning);}
 .bar-progress{fill:rgba(0,0,0,0.28);}
 .bar-outline{fill:none;stroke:rgba(11,11,11,0.18);stroke-width:1;}
 .bar-outline.bar-outline-main{stroke:rgba(11,11,11,0.4);stroke-width:1.6;}
 .bar-label{fill:var(--text-primary);font-size:11.5px;dominant-baseline:middle;}
 .bar-label.bar-label-main{font-weight:700;}
+.bar-label.bar-label-done{fill:var(--status-good);font-weight:700;}
+.bar-check{fill:#fff;font-size:11px;font-weight:700;text-anchor:middle;dominant-baseline:central;pointer-events:none;}
 .milestone-diamond{fill:var(--series-7);stroke:rgba(11,11,11,0.2);stroke-width:1;}
 .milestone-diamond.critical-ms{fill:var(--status-critical);}
 .dep-arrow{fill:none;stroke:var(--text-muted);stroke-width:1.3;}
@@ -738,8 +765,24 @@ const COLS = [
   { key:'pred',      label:'ก่อนหน้า',    width:78  },
   { key:'resource',  label:'ผู้รับผิดชอบ', width:132 },
   { key:'percent',   label:'% เสร็จ',     width:112 },
+  { key:'status',    label:'สถานะ',      width:118 },
   { key:'milestone', label:'MS',         width:34  },
 ];
+
+/* ------------------------------ Task status ------------------------------ */
+// การควบคุมสถานะงาน — อิสระจาก % เสร็จ แต่ซิงค์กันในกรณีที่ชัดเจน (0% <-> ยังไม่เริ่ม,
+// 100% <-> เสร็จ) ส่วน "ชะลอ" เป็นสถานะที่ผู้ใช้ต้องตั้งเองเพื่อระบุว่างานติดขัด
+const STATUS_META = {
+  not_started: { label:'ยังไม่เริ่ม', icon:'○' },
+  in_progress: { label:'กำลังทำ',     icon:'◐' },
+  done:        { label:'เสร็จ',       icon:'✔' },
+  on_hold:     { label:'ชะลอ',        icon:'⏸' },
+};
+const STATUS_ORDER = ['not_started','in_progress','done','on_hold'];
+function statusKeyFromLabel(label){
+  const found = STATUS_ORDER.find(key=>STATUS_META[key].label===label);
+  return found || null; // null ให้ newTask() อนุมานจาก % เสร็จแทน (เช่น นำเข้าไฟล์เก่าที่ไม่มีคอลัมน์สถานะ)
+}
 const ROW_H = 32;
 const BAR_H = 18;
 const HEADER_H = 44;
@@ -750,7 +793,7 @@ const SERIES = ['--series-1','--series-2','--series-3','--series-4','--series-5'
 const state = {
   projectName: 'โครงการใหม่',
   projectStart: null,
-  skipWeekends: true,
+  skipWeekends: false, // ตัดฟีเจอร์ "นับเฉพาะวันทำการ" ออกแล้ว — นับทุกวันเสมอ (คงตัวแปรนี้ไว้เพื่อความเข้ากันได้กับข้อมูลเก่า)
   viewScale: 'week',
   activeView: 'gantt',
   showCriticalPath: true,
@@ -839,9 +882,14 @@ function newTask(overrides){
     predecessors: '',       // "2FS+1,5SS"
     resourceIds: [],
     percent: 0,
+    status: null,
   };
   Object.assign(t, overrides);
   t.level = clampLevel(t.level);
+  // สำรองข้อมูล/ไฟล์เก่าที่ยังไม่มีฟิลด์สถานะ (หรือค่าที่ไม่รู้จัก) — อนุมานจาก % เสร็จ
+  if(!t.status || !STATUS_META[t.status]){
+    t.status = t.percent>=100 ? 'done' : (t.percent>0 ? 'in_progress' : 'not_started');
+  }
   return t;
 }
 function ensureResource(name){
@@ -1086,7 +1134,6 @@ function initLayout(){
     <input type="file" id="fileExcelInput" accept=".xlsx,.xls,.csv" style="display:none">
   </div>
   <div id="subbar">
-    <label class="field-inline"><input type="checkbox" id="toggleWeekends" checked> นับเฉพาะวันทำการ (จ.-ศ.)</label>
     <label class="field-inline"><input type="checkbox" id="toggleCritical" checked> ไฮไลต์เส้นทางวิกฤต (Critical Path)</label>
     <div class="grow"></div>
     <span class="legend-chip"><span class="legend-swatch" style="background:var(--series-1)"></span>งานปกติ</span>
@@ -1160,7 +1207,6 @@ function wireTopbarEvents(){
   $('btnExportPDF').addEventListener('click', exportPDF);
   $('zoomSelect').addEventListener('change', e=>{ state.viewScale = e.target.value; renderGantt(); });
   $('toggleCritical').addEventListener('change', e=>{ state.showCriticalPath = e.target.checked; renderGantt(); renderTable(); });
-  $('toggleWeekends').addEventListener('change', e=>{ state.skipWeekends = e.target.checked; render(); });
   document.querySelectorAll('#viewTabs button').forEach(btn=>{
     btn.addEventListener('click', ()=>switchView(btn.dataset.view));
   });
@@ -1329,7 +1375,7 @@ function renderTable(){
     const isMain = t.level===0;
     const tr = document.createElement('tr');
     tr.dataset.id = t.id;
-    tr.className = (isMain?'main-row ':'') + (t._critical && state.showCriticalPath?'critical-row ':'') + (t.id===state.selectedTaskId?'selected':'');
+    tr.className = (isMain?'main-row ':'') + (t.status==='done'?'done-row ':'') + (t.status==='on_hold'?'hold-row ':'') + (t._critical && state.showCriticalPath?'critical-row ':'') + (t.id===state.selectedTaskId?'selected':'');
     tr.addEventListener('click', ()=>selectTask(t.id));
 
     // WBS
@@ -1340,7 +1386,7 @@ function renderTable(){
     const wrap = document.createElement('div'); wrap.className='name-wrap';
     wrap.style.paddingLeft = (t.level*16)+'px';
     const icon = document.createElement('span'); icon.className='row-icon';
-    icon.textContent = t.milestone ? '◆' : (isMain ? '■' : '▪');
+    icon.textContent = t.milestone ? '◆' : STATUS_META[t.status].icon;
     const inp = document.createElement('input'); inp.className='cell-input'; inp.value=t.name; inp.spellcheck=false;
     inp.addEventListener('input', e=>{ t.name = e.target.value; updateGanttLabel(t.id, e.target.value); scheduleCloudPush(); });
     wrap.appendChild(icon); wrap.appendChild(inp);
@@ -1374,7 +1420,7 @@ function renderTable(){
     } else {
       const ftd = document.createElement('td'); ftd.className='finish-cell';
       const fi = document.createElement('input'); fi.className='cell-input'; fi.type='date'; fi.value = toISO(t._finish);
-      fi.title = 'เลือกวันที่สิ้นสุดโดยตรง — ระบบจะคำนวณระยะเวลา (วันทำการ) ย้อนกลับให้อัตโนมัติ';
+      fi.title = 'เลือกวันที่สิ้นสุดโดยตรง — ระบบจะคำนวณระยะเวลา (วัน) ย้อนกลับให้อัตโนมัติ';
       fi.addEventListener('change', e=>commitField(t.id,'finishDate', e.target.value));
       ftd.appendChild(fi); tr.appendChild(ftd);
     }
@@ -1386,24 +1432,72 @@ function renderTable(){
     pi.addEventListener('change', e=>commitField(t.id,'predecessors', e.target.value));
     ptd.appendChild(pi); tr.appendChild(ptd);
 
-    // Resource — always editable
+    // Resource — เลือกผู้รับผิดชอบได้หลายคนต่องาน จากรายชื่อที่บันทึกไว้ร่วมกัน (คลิกเพื่อเปิด
+    // หน้าต่างเลือก/เพิ่มรายชื่อ) รายชื่อจะรวมถึงเพื่อนร่วมงานที่เคยเชื่อมต่อ Cloud Sync ด้วย
     const rtd = document.createElement('td'); rtd.className='res-cell';
-    const ri = document.createElement('input'); ri.className='cell-input'; ri.value=(t.resourceIds||[]).map(resourceName).join(', '); ri.placeholder='ชื่อผู้รับผิดชอบ';
-    ri.addEventListener('change', e=>commitField(t.id,'resource', e.target.value));
-    rtd.appendChild(ri); tr.appendChild(rtd);
+    const rbtn = document.createElement('button'); rbtn.type='button'; rbtn.className='res-picker-btn';
+    const resNames = (t.resourceIds||[]).map(resourceName).filter(Boolean);
+    rbtn.textContent = resNames.length ? resNames.join(', ') : '+ เลือกผู้รับผิดชอบ';
+    rbtn.classList.toggle('empty', !resNames.length);
+    rbtn.title = 'คลิกเพื่อเลือก/เพิ่มผู้รับผิดชอบ (เลือกได้หลายคน)';
+    rbtn.addEventListener('click', e=>{ e.stopPropagation(); openResourcePicker(t.id); });
+    rtd.appendChild(rbtn); tr.appendChild(rtd);
 
     // Percent — always editable
     const pctTd = document.createElement('td'); pctTd.className='pct-cell';
     const pwrap = document.createElement('div'); pwrap.style.cssText='display:flex;align-items:center;height:100%;padding:0 6px;';
     const pr = document.createElement('input'); pr.type='range'; pr.min=0; pr.max=100; pr.step=5; pr.value=t.percent||0;
     const plabel = document.createElement('span'); plabel.className='pct-label'; plabel.textContent=(t.percent||0)+'%';
+    const doneBadge = document.createElement('span'); doneBadge.className='done-check'; doneBadge.title='งานนี้เสร็จสมบูรณ์แล้ว'; doneBadge.textContent='✓';
+    pwrap.appendChild(pr); pwrap.appendChild(plabel); pwrap.appendChild(doneBadge); pctTd.appendChild(pwrap);
+    tr.appendChild(pctTd);
+
+    // Status — สถานะงาน: ยังไม่เริ่ม / กำลังทำ / เสร็จ / ชะลอ — คุมแยกจาก % เสร็จ
+    // แต่ซิงค์กันในกรณีที่ชัดเจน (ดู syncStatusFromPercent / syncPercentFromStatus)
+    const stTd = document.createElement('td'); stTd.className='status-cell';
+    const sel = document.createElement('select'); sel.className = 'status-select';
+    STATUS_ORDER.forEach(key=>{
+      const opt = document.createElement('option'); opt.value = key; opt.textContent = STATUS_META[key].label;
+      sel.appendChild(opt);
+    });
+    stTd.appendChild(sel); tr.appendChild(stTd);
+
+    // อัปเดต UI ทั้งหมดของแถวนี้ (ป้าย%, ไอคอน, สี, ตราเสร็จ, สถานะบนแท่งแกนต์) ให้ตรงกับ
+    // t.percent / t.status ปัจจุบัน — เรียกทุกครั้งที่ผู้ใช้แก้ % หรือเปลี่ยนสถานะ
+    function refreshRowStatusUI(){
+      pr.value = t.percent||0;
+      plabel.textContent = (t.percent||0)+'%';
+      doneBadge.style.display = t.status==='done' ? '' : 'none';
+      sel.value = t.status;
+      sel.className = 'status-select st-'+t.status;
+      tr.classList.toggle('done-row', t.status==='done');
+      tr.classList.toggle('hold-row', t.status==='on_hold');
+      icon.textContent = t.milestone ? '◆' : STATUS_META[t.status].icon;
+      updateGanttProgress(t.id, t.percent, t.status);
+    }
+    refreshRowStatusUI();
+
     pr.addEventListener('input', e=>{
-      t.percent = parseInt(e.target.value,10); plabel.textContent = t.percent+'%';
-      updateGanttProgress(t.id, t.percent);
+      t.percent = parseInt(e.target.value,10);
+      // ซิงค์สถานะจาก % — ถึง 100% ถือว่าเสร็จเสมอ (ล้างสถานะ "ชะลอ" ไปด้วย) ส่วนกรณีอื่น
+      // จะไม่แตะสถานะ "ชะลอ" ที่ผู้ใช้ตั้งเองไว้ ถ้ายังไม่ได้ตั้งชะลอ ก็ไล่ตาม % ตามปกติ
+      if(t.percent>=100) t.status = 'done';
+      else if(t.status!=='on_hold') t.status = t.percent>0 ? 'in_progress' : 'not_started';
+      refreshRowStatusUI();
       scheduleCloudPush();
     });
-    pwrap.appendChild(pr); pwrap.appendChild(plabel); pctTd.appendChild(pwrap);
-    tr.appendChild(pctTd);
+    sel.addEventListener('change', e=>{
+      t.status = e.target.value;
+      if(t.status==='not_started') t.percent = 0;
+      else if(t.status==='done') t.percent = 100;
+      else if(t.status==='in_progress'){
+        if((t.percent||0)<=0) t.percent = 5;
+        else if(t.percent>=100) t.percent = 95;
+      }
+      // "ชะลอ": ไม่ยุ่งกับ % เสร็จ — คงค่าที่ทำไปแล้วไว้ตามเดิม
+      refreshRowStatusUI();
+      scheduleCloudPush();
+    });
 
     // Milestone checkbox — always editable
     const mtd = document.createElement('td'); mtd.className='check-cell';
@@ -1415,13 +1509,88 @@ function renderTable(){
   });
   tbody.appendChild(frag);
 }
+
+// หน้าต่างเลือกผู้รับผิดชอบของงาน — เลือกได้หลายคนจากรายชื่อที่มีอยู่ (รวมเพื่อนร่วมงานที่
+// เคยเชื่อมต่อ Cloud Sync ด้วยชื่อของตัวเอง) หรือพิมพ์เพิ่มรายชื่อใหม่ได้จากในหน้าต่างนี้เลย
+function openResourcePicker(taskId){
+  const t = taskById(taskId);
+  if(!t) return;
+  const listHtml = ()=> state.resources.length
+    ? state.resources.map(r=>`
+        <label class="res-pick-item">
+          <input type="checkbox" data-rid="${r.id}" ${ (t.resourceIds||[]).includes(r.id) ? 'checked':'' }>
+          <span class="res-swatch" style="background:${seriesVar(r.colorIdx)}"></span>
+          <span>${escapeHtml(r.name)}</span>
+        </label>`).join('')
+    : `<div style="color:var(--text-muted);font-size:12.5px;padding:4px 2px;">ยังไม่มีรายชื่อ — เพิ่มด้านล่างได้เลย หรือรอให้เพื่อนร่วมงานเชื่อมต่อ Cloud Sync ด้วยชื่อของตัวเอง</div>`;
+  openModal(`
+    <h3>ผู้รับผิดชอบ — ${escapeHtml(t.name)}</h3>
+    <div class="row" id="resPickList" style="max-height:260px;overflow:auto;">${listHtml()}</div>
+    <div class="row" style="display:flex;gap:6px;">
+      <input id="resPickNew" placeholder="เพิ่มชื่อใหม่..." style="flex:1;">
+      <button class="btn" id="resPickAddBtn">+ เพิ่ม</button>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="resPickDone">เสร็จสิ้น</button>
+    </div>
+  `);
+  document.getElementById('resPickList').addEventListener('change', e=>{
+    const cb = e.target.closest('input[type=checkbox]'); if(!cb) return;
+    const rid = parseInt(cb.dataset.rid,10);
+    t.resourceIds = t.resourceIds || [];
+    if(cb.checked){ if(!t.resourceIds.includes(rid)) t.resourceIds.push(rid); }
+    else { t.resourceIds = t.resourceIds.filter(id=>id!==rid); }
+    scheduleCloudPush();
+    render();
+  });
+  const addNew = ()=>{
+    const inp = document.getElementById('resPickNew');
+    const name = inp.value.trim(); if(!name) return;
+    const rid = ensureResource(name);
+    t.resourceIds = t.resourceIds || [];
+    if(rid && !t.resourceIds.includes(rid)) t.resourceIds.push(rid);
+    inp.value = '';
+    document.getElementById('resPickList').innerHTML = listHtml();
+    scheduleCloudPush();
+  };
+  document.getElementById('resPickAddBtn').addEventListener('click', addNew);
+  document.getElementById('resPickNew').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); addNew(); } });
+  document.getElementById('resPickDone').addEventListener('click', ()=>{ closeModal(); render(); });
+}
 function fmtNum(n){ return (Math.round(n*100)/100).toString(); }
 function td(html, cls){ const el = document.createElement('td'); if(cls) el.className=cls; el.innerHTML = html; return el; }
 function updateGanttLabel(id, name){ const el = document.getElementById('bar-label-'+id); if(el) el.textContent = name; }
-function updateGanttProgress(id, pct){
+// สีของแท่งงานบนผังแกนต์ — ลำดับความสำคัญ: เสร็จ (เขียว) > ชะลอ (เหลือง/ส้ม) > วิกฤต (แดง) > ปกติ (น้ำเงิน)
+function barStatusClass(status, critical){
+  if(status==='done') return 'bar-done';
+  if(status==='on_hold') return 'bar-hold';
+  return critical ? 'bar-critical' : 'bar-normal';
+}
+function updateGanttProgress(id, pct, status){
   const bar = document.getElementById('bar-progress-'+id);
   const full = document.getElementById('bar-full-'+id);
-  if(bar && full){ const w = parseFloat(full.getAttribute('width'))||0; bar.setAttribute('width', Math.max(0, w*pct/100)); }
+  const check = document.getElementById('bar-check-'+id);
+  const label = document.getElementById('bar-label-'+id);
+  if(!full) return;
+  const done = status==='done';
+  const isBracket = full.classList.contains('bar-bracket');
+  const critical = full.dataset.critical === '1';
+  full.setAttribute('class', barStatusClass(status, critical) + (isBracket?' bar-bracket':''));
+  if(bar){
+    const w = parseFloat(full.getAttribute('width'))||0;
+    bar.setAttribute('width', done ? 0 : Math.max(0, w*(pct||0)/100));
+  }
+  if(check){
+    check.style.display = (done && check.dataset.wideok==='1') ? '' : 'none';
+  }
+  if(label){
+    const cls = label.getAttribute('class').replace(/\s*bar-label-done\b/,'');
+    label.setAttribute('class', cls + (done?' bar-label-done':''));
+  }
+  // อัปเดตข้อความ tooltip ให้ตรงกับ % และสถานะล่าสุด (กันข้อมูลค้างตอนลากแถบ % แบบสดๆ)
+  const titleEl = document.getElementById('bar-title-'+id);
+  const task = taskById(id);
+  if(titleEl && task) titleEl.textContent = taskTooltipText(task);
 }
 
 /* =============================== GANTT SVG =============================== */
@@ -1557,6 +1726,22 @@ function renderGanttHeader(){
   }
 }
 
+// ข้อความสรุปรายละเอียดงาน แสดงเป็น tooltip (native browser) เวลาเอาเมาส์ชี้ที่แท่งงานบนผังแกนต์
+function taskTooltipText(t){
+  const lines = [t.name];
+  const statusLabel = STATUS_META[t.status] ? STATUS_META[t.status].label : STATUS_META.not_started.label;
+  lines.push('สถานะ: ' + statusLabel + (t.milestone ? '' : ` (${t.percent||0}%)`));
+  if(t.milestone){
+    lines.push('วันที่: ' + fmtDate(t._start));
+  } else {
+    lines.push('เริ่ม: ' + fmtDate(t._start) + '   ถึง   ' + fmtDate(t._finish) + '  (' + fmtNum(t.duration) + ' วัน)');
+  }
+  const resNames = (t.resourceIds||[]).map(resourceName).filter(Boolean);
+  if(resNames.length) lines.push('ผู้รับผิดชอบ: ' + resNames.join(', '));
+  if(t.predecessors) lines.push('งานก่อนหน้า: ' + t.predecessors);
+  if(state.showCriticalPath && t._critical) lines.push('⚠ อยู่บนเส้นทางวิกฤต (Critical Path)');
+  return lines.join('\n');
+}
 function renderGanttBody(){
   const {start,end} = computeGanttRange();
   ganttRangeStart = start; ganttDayWidth = scaleDayWidth();
@@ -1618,6 +1803,9 @@ function renderGanttBody(){
     const y = i*ROW_H + (ROW_H-barH)/2;
     const g = document.createElementNS(ns,'g'); g.style.cursor='pointer';
     g.addEventListener('click', ()=>selectTask(t.id));
+    const gTitle = document.createElementNS(ns,'title'); gTitle.setAttribute('id','bar-title-'+t.id);
+    gTitle.textContent = taskTooltipText(t);
+    g.appendChild(gTitle);
 
     if(t.milestone){
       const cx = dateToX(t._start) + ganttDayWidth/2, cy = i*ROW_H + ROW_H/2, s = isMain?10:8;
@@ -1635,6 +1823,7 @@ function renderGanttBody(){
       const x1 = dateToX(t._start), x2 = dateToX(addDays(t._finish,1));
       const w = Math.max(x2-x1, 4);
       const critical = state.showCriticalPath && t._critical;
+      const done = t.status==='done';
       const tipW = Math.min(6, w/3);
       const waistY = y + barH*0.62;
       const bracket = document.createElementNS(ns,'polygon');
@@ -1642,29 +1831,40 @@ function renderGanttBody(){
         [x1,y], [x1+w,y], [x1+w,y+barH], [x1+w-tipW,waistY], [x1+tipW,waistY], [x1,y+barH]
       ].map(p=>p.join(',')).join(' '));
       bracket.setAttribute('id','bar-full-'+t.id);
-      bracket.setAttribute('class', (critical?'bar-critical':'bar-normal')+' bar-bracket');
+      bracket.dataset.critical = critical ? '1':'0';
+      bracket.setAttribute('class', barStatusClass(t.status, critical)+' bar-bracket');
       g.appendChild(bracket);
       const outline = document.createElementNS(ns,'polygon');
       outline.setAttribute('points', bracket.getAttribute('points'));
       outline.setAttribute('class','bar-outline bar-outline-main'); g.appendChild(outline);
-      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label bar-label-main');
+      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label bar-label-main'+(done?' bar-label-done':''));
       label.textContent = t.name; g.appendChild(label);
+      const check = document.createElementNS(ns,'text'); check.setAttribute('id','bar-check-'+t.id); check.setAttribute('x', x1+w/2); check.setAttribute('y', waistY - (waistY-y)/2 + 1); check.setAttribute('class','bar-check');
+      check.dataset.wideok = (w>=16) ? '1':'0';
+      check.style.display = (done && w>=16) ? '' : 'none';
+      check.textContent = '✓'; g.appendChild(check);
     } else {
       const x1 = dateToX(t._start), x2 = dateToX(addDays(t._finish,1));
       const w = Math.max(x2-x1, 4);
       const critical = state.showCriticalPath && t._critical;
+      const done = t.status==='done';
       const bar = document.createElementNS(ns,'rect'); bar.setAttribute('id','bar-full-'+t.id);
       bar.setAttribute('x',x1); bar.setAttribute('y',y); bar.setAttribute('width',w); bar.setAttribute('height',barH); bar.setAttribute('rx',4);
-      bar.setAttribute('class', critical?'bar-critical':'bar-normal');
+      bar.dataset.critical = critical ? '1':'0';
+      bar.setAttribute('class', barStatusClass(t.status, critical));
       g.appendChild(bar);
       const prog = document.createElementNS(ns,'rect'); prog.setAttribute('id','bar-progress-'+t.id);
-      prog.setAttribute('x',x1); prog.setAttribute('y',y); prog.setAttribute('width', w*(t.percent||0)/100); prog.setAttribute('height',barH); prog.setAttribute('rx',4);
+      prog.setAttribute('x',x1); prog.setAttribute('y',y); prog.setAttribute('width', done?0:w*(t.percent||0)/100); prog.setAttribute('height',barH); prog.setAttribute('rx',4);
       prog.setAttribute('class','bar-progress');
       g.appendChild(prog);
       const outline = document.createElementNS(ns,'rect'); outline.setAttribute('x',x1); outline.setAttribute('y',y); outline.setAttribute('width',w); outline.setAttribute('height',barH); outline.setAttribute('rx',4);
       outline.setAttribute('class','bar-outline'); g.appendChild(outline);
-      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label');
+      const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', x2+6); label.setAttribute('y', y+barH/2); label.setAttribute('class','bar-label'+(done?' bar-label-done':''));
       label.textContent = t.name; g.appendChild(label);
+      const check = document.createElementNS(ns,'text'); check.setAttribute('id','bar-check-'+t.id); check.setAttribute('x', x1+w/2); check.setAttribute('y', y+barH/2+1); check.setAttribute('class','bar-check');
+      check.dataset.wideok = (w>=16) ? '1':'0';
+      check.style.display = (done && w>=16) ? '' : 'none';
+      check.textContent = '✓'; g.appendChild(check);
     }
     svg.appendChild(g);
   });
@@ -1786,7 +1986,7 @@ function renderReportView(){
       <div class="stat-tile"><div class="label">ความคืบหน้ารวม</div><div class="value">${overallPct}%</div><div class="sub">ถ่วงน้ำหนักตามระยะเวลาของทุกงาน</div></div>
       <div class="stat-tile"><div class="label">จำนวนงานทั้งหมด</div><div class="value">${leaves.length}</div><div class="sub">${mainCount} งานหลัก / ${leaves.length-mainCount} งานย่อย</div></div>
       <div class="stat-tile"><div class="label">งานวิกฤต (Critical)</div><div class="value" style="color:var(--status-critical)">${criticalCount}</div><div class="sub">ไม่มีระยะเวลาสำรอง (slack = 0)</div></div>
-      <div class="stat-tile"><div class="label">ระยะเวลาโครงการ</div><div class="value">${projDays}</div><div class="sub">วันทำการ (${fmtDate(state._projectStart)} – ${fmtDate(state._projectFinish)})</div></div>
+      <div class="stat-tile"><div class="label">ระยะเวลาโครงการ</div><div class="value">${projDays}</div><div class="sub">วัน (${fmtDate(state._projectStart)} – ${fmtDate(state._projectFinish)})</div></div>
     </div>
     <div class="res-grid" style="grid-template-columns:1fr 1fr;">
       <div class="card" style="padding:0;">
@@ -1813,11 +2013,12 @@ function exportExcel(){
     'งานก่อนหน้า': t.predecessors || '',
     'ผู้รับผิดชอบ': (t.resourceIds||[]).map(resourceName).join(', '),
     '% เสร็จสิ้น': t.percent || 0,
+    'สถานะ': STATUS_META[t.status] ? STATUS_META[t.status].label : STATUS_META.not_started.label,
     'จุดสำคัญ': t.milestone ? 'ใช่' : '',
     'Critical': t._critical ? 'ใช่' : '',
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [{wch:6},{wch:6},{wch:8},{wch:34},{wch:14},{wch:12},{wch:12},{wch:14},{wch:22},{wch:10},{wch:9},{wch:9}];
+  ws['!cols'] = [{wch:6},{wch:6},{wch:8},{wch:34},{wch:14},{wch:12},{wch:12},{wch:14},{wch:22},{wch:10},{wch:10},{wch:9},{wch:9}];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'แผนงาน');
   XLSX.writeFile(wb, sanitizeFilename(state.projectName)+'.xlsx');
@@ -1852,6 +2053,7 @@ function importExcelFile(file){
           milestone: isMs, manualStart: null,
           predecessors: String(r['งานก่อนหน้า']??'').trim(),
           resourceIds: [], percent: Math.max(0, Math.min(100, parseFloat(r['% เสร็จสิ้น'])||0)),
+          status: statusKeyFromLabel(String(r['สถานะ']??'').trim()),
           _resNames: String(r['ผู้รับผิดชอบ']??'').trim(),
           _rawStart: String(r['เริ่มต้น']??'').trim(),
         };
@@ -1872,6 +2074,10 @@ function importExcelFile(file){
         }
         if(t._resNames) t.resourceIds = t._resNames.split(',').map(s=>s.trim()).filter(Boolean).map(ensureResource);
         delete t._resNames; delete t._rawStart;
+        // ไฟล์เก่าที่ไม่มีคอลัมน์ "สถานะ" (หรือค่าที่จำไม่ได้) — อนุมานจาก % เสร็จแทน
+        if(!t.status || !STATUS_META[t.status]){
+          t.status = t.percent>=100 ? 'done' : (t.percent>0 ? 'in_progress' : 'not_started');
+        }
       });
       state.tasks = newTasks;
       state.selectedTaskId = newTasks[0]?.id ?? null;
@@ -1960,7 +2166,7 @@ function buildProjectPayload(){
   return {
     version: 1, projectName: state.projectName, projectStart: state.projectStart, skipWeekends: state.skipWeekends,
     resources: state.resources,
-    tasks: state.tasks.map(t=>({ id:t.id, level:t.level, name:t.name, duration:t.duration, milestone:t.milestone, manualStart:t.manualStart, predecessors:t.predecessors, resourceIds:t.resourceIds, percent:t.percent })),
+    tasks: state.tasks.map(t=>({ id:t.id, level:t.level, name:t.name, duration:t.duration, milestone:t.milestone, manualStart:t.manualStart, predecessors:t.predecessors, resourceIds:t.resourceIds, percent:t.percent, status:t.status })),
     nextTaskId: state.nextTaskId, nextResId: state.nextResId,
   };
 }
@@ -1979,7 +2185,9 @@ function applyProjectPayload(payload){
   // date-like string into a real Date cell), which would otherwise leak an
   // un-normalized value into the date <input> and other string comparisons.
   state.projectStart = payload.projectStart ? toISO(fromISO(payload.projectStart)) : toISO(stripTime(new Date()));
-  state.skipWeekends = payload.skipWeekends !== false;
+  // ตัดฟีเจอร์ "นับเฉพาะวันทำการ" ออกแล้ว — บังคับนับทุกวันเสมอ แม้ไฟล์/ชีตเก่าจะมี
+  // ค่า skipWeekends:true บันทึกไว้ก็ตาม
+  state.skipWeekends = false;
   state.resources = payload.resources || [];
   state.tasks = (payload.tasks||[]).map(t=>newTask(t));
   // newTask assigns new incremental ids; we need to preserve given ids instead
@@ -1989,10 +2197,8 @@ function applyProjectPayload(payload){
   state.selectedTaskId = state.tasks[0]?.id ?? null;
   const nameInput = document.getElementById('projectNameInput');
   const startInput = document.getElementById('projectStartInput');
-  const weekendsToggle = document.getElementById('toggleWeekends');
   if(nameInput) nameInput.value = state.projectName;
   if(startInput) startInput.value = state.projectStart;
-  if(weekendsToggle) weekendsToggle.checked = state.skipWeekends;
 }
 function loadProjectFile(file){
   const reader = new FileReader();
@@ -2022,8 +2228,11 @@ function loadProjectFile(file){
 // ลิงก์ Google Apps Script Web App เริ่มต้น — ฝังไว้ในแอปเพื่อให้เปิดลิงก์แอปแล้ว
 // เชื่อมต่อและแสดงข้อมูลของ Google Sheet นี้ให้อัตโนมัติทันที โดยไม่ต้องวางลิงก์เอง
 const DEFAULT_CLOUD_URL = 'https://script.google.com/macros/s/AKfycby-px5m0J81I1va0sFQQfOOBTUDQDLozkCg7MhFKuGC72m-r1smNz_z-9OH4YxXaY5h/exec';
-const CLOUD_POLL_MS = 5000;
-const CLOUD_PUSH_DEBOUNCE_MS = 1500;
+// ย่นช่วงเวลาโพลลิ่ง/บันทึกให้ไวขึ้น (จากเดิม 5000/1500 มิลลิวินาที) เพื่อให้รู้สึกใกล้เคียง
+// เรียลไทม์มากขึ้นเวลามีหลายคนใช้งานพร้อมกัน — ค่านี้ยังพอเหมาะกับทีมเล็ก (ไม่กี่สิบคน)
+// โดยไม่เสี่ยงชนโควตาการรันสคริปต์รายวันของ Google Apps Script มากเกินไป
+const CLOUD_POLL_MS = 3000;
+const CLOUD_PUSH_DEBOUNCE_MS = 800;
 let cloudPollTimer = null;
 let cloudPushTimer = null;
 let cloudPushInFlight = false;
@@ -2156,6 +2365,13 @@ async function cloudConnect(url, name){
       toast('โหลดข้อมูลจาก Google Sheets สำเร็จ');
     } else {
       await cloudPush(true);
+    }
+    // เก็บชื่อที่ผู้ใช้กรอกไว้เป็นหนึ่งใน "ผู้รับผิดชอบ" ที่เลือกได้ (ถ้ายังไม่มี) เพื่อให้ทุกคน
+    // ที่เชื่อมต่อ Cloud Sync เห็นรายชื่อเพื่อนร่วมงานร่วมกัน โดยไม่ต้องพิมพ์ชื่อกันเองซ้ำ
+    if(name && name.trim()){
+      const before = state.resources.length;
+      ensureResource(name.trim());
+      if(state.resources.length !== before) render(); // มีคนใหม่ถูกเพิ่ม ให้ซิงค์ขึ้นคลาวด์ด้วย
     }
     state.cloudStatus = 'synced';
     state.cloudLastSyncAt = new Date();
