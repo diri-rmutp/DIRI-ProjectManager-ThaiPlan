@@ -2002,8 +2002,20 @@ function openCloudModal(){
   }
 }
 
+const CLOUD_TIMEOUT_MS = 20000; // give up (instead of hanging forever) if Google is slow/unreachable
+
 async function cloudFetch(url, options){
-  const res = await fetch(url, options);
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(), CLOUD_TIMEOUT_MS);
+  let res;
+  try{
+    res = await fetch(url, { ...options, signal: controller.signal });
+  } catch(err){
+    if(err.name === 'AbortError') throw new Error('หมดเวลาเชื่อมต่อ (เกิน '+(CLOUD_TIMEOUT_MS/1000)+' วินาที) — ตรวจสอบลิงก์ Web App และการเชื่อมต่ออินเทอร์เน็ต');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
   if(!res.ok) throw new Error('HTTP '+res.status);
   const data = await res.json();
   if(!data.ok) throw new Error(data.error || 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ');
