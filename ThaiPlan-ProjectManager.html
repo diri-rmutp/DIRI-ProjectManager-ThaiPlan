@@ -651,6 +651,9 @@ td.name-cell{position:relative;}
 .row-icon{flex:none;width:16px;text-align:center;color:var(--text-muted);font-size:12px;}
 td.pct-cell input[type=range]{width:60px;vertical-align:middle;accent-color:var(--accent);}
 .pct-label{font-size:11px;color:var(--text-secondary);margin-left:4px;font-variant-numeric:tabular-nums;}
+td.pct-cell input[type=range]:disabled{opacity:.5;cursor:not-allowed;}
+select.status-select:disabled{opacity:.6;cursor:not-allowed;}
+.rollup-tag{flex:none;margin-left:5px;font-size:10px;font-weight:700;color:var(--text-muted);border:1px solid var(--border);border-radius:4px;padding:0 3px;line-height:1.5;cursor:help;}
 .row-select-handle{cursor:grab;color:var(--text-muted);}
 .res-picker-btn{width:100%;height:var(--row-h);border:none;background:transparent;color:var(--text-primary);padding:0 8px;font-size:12.5px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:5px;}
 .res-picker-btn:hover{background:color-mix(in srgb, var(--accent) 10%, transparent);}
@@ -1036,6 +1039,53 @@ function computeSchedule(){
   computeWBS(tasks);
   state._projectStart = tasks.reduce((mn,t)=> (t._start&&t._start<mn)?t._start:mn, tasks[0]._start||anchor);
   state._projectFinish = tasks.reduce((mx,t)=> (t._finish&&t._finish>mx)?t._finish:mx, tasks[0]._finish||anchor);
+
+  // "งานหลัก" (เลื่อนออก) ที่มี "งานย่อย" (เลื่อนเข้า) อยู่ใต้ตัวเอง — % เสร็จของงานหลักนั้น
+  // คำนวณอัตโนมัติจากค่าเฉลี่ยถ่วงน้ำหนักตามระยะเวลาของงานย่อย (เหมือนวิธีคิด % รวมโครงการ
+  // ในหน้ารายงาน) แล้วล็อกไม่ให้แก้ % หรือสถานะของงานหลักนั้นเองอีก ส่วนงานหลักที่ยังไม่มี
+  // งานย่อย (ทำงานเดี่ยวๆ) ยังกำหนด % และสถานะเองได้ตามปกติ
+  tasks.forEach((t,i)=>{
+    if(t.level!==0) return;
+    const children = getDescendants(i);
+    if(!children.length){ t._rollup = false; return; }
+    t._rollup = true;
+    const totalW = children.reduce((s,c)=>s+Math.max(c.duration,0.25),0);
+    const weighted = children.reduce((s,c)=>s+(c.percent||0)*Math.max(c.duration,0.25),0);
+    t.percent = totalW>0 ? Math.round(weighted/totalW) : 0;
+    t.status = t.percent>=100 ? 'done' : (t.percent>0 ? 'in_progress' : 'not_started');
+  });
+}
+
+// อัปเดตแถบ %/สถานะของ "งานหลัก" แบบสดๆ ทันทีที่ลาก % หรือเปลี่ยนสถานะของงานย่อยตัวใดตัวหนึ่ง
+// ใต้งานหลักนั้น (ไม่ re-render ทั้งตารางเพื่อให้ลากแถบเลื่อนได้ลื่นไหล)
+function refreshParentRollup(childTask){
+  const idx = state.tasks.indexOf(childTask);
+  if(idx<0 || childTask.level===0) return;
+  let pi = idx-1;
+  while(pi>=0 && state.tasks[pi].level!==0) pi--;
+  if(pi<0) return;
+  const parent = state.tasks[pi];
+  const children = getDescendants(pi);
+  if(!children.length) return;
+  const totalW = children.reduce((s,c)=>s+Math.max(c.duration,0.25),0);
+  const weighted = children.reduce((s,c)=>s+(c.percent||0)*Math.max(c.duration,0.25),0);
+  parent.percent = totalW>0 ? Math.round(weighted/totalW) : 0;
+  parent.status = parent.percent>=100 ? 'done' : (parent.percent>0 ? 'in_progress' : 'not_started');
+  const parentRow = document.querySelector('#taskTableBody tr[data-id="'+parent.id+'"]');
+  if(parentRow){
+    const pr2 = parentRow.querySelector('td.pct-cell input[type=range]');
+    const plabel2 = parentRow.querySelector('td.pct-cell .pct-label');
+    const doneBadge2 = parentRow.querySelector('td.pct-cell .done-check');
+    const sel2 = parentRow.querySelector('select.status-select');
+    const icon2 = parentRow.querySelector('.row-icon');
+    if(pr2) pr2.value = parent.percent;
+    if(plabel2) plabel2.textContent = parent.percent+'%';
+    if(doneBadge2) doneBadge2.style.display = parent.status==='done' ? '' : 'none';
+    if(sel2){ sel2.value = parent.status; sel2.className = 'status-select st-'+parent.status; }
+    if(icon2 && !parent.milestone) icon2.textContent = STATUS_META[parent.status].icon;
+    parentRow.classList.toggle('done-row', parent.status==='done');
+  }
+  updateGanttProgress(parent.id, parent.percent, parent.status);
 }
 
 /* ============================ SAMPLE PROJECT ============================= */
@@ -1443,23 +1493,29 @@ function renderTable(){
     rbtn.addEventListener('click', e=>{ e.stopPropagation(); openResourcePicker(t.id); });
     rtd.appendChild(rbtn); tr.appendChild(rtd);
 
-    // Percent — always editable
+    // Percent — แก้ไขเองได้ ยกเว้นงานหลักที่มีงานย่อยอยู่ใต้ตัวเอง (t._rollup) ซึ่ง % และ
+    // สถานะจะคำนวณอัตโนมัติจากงานย่อยเสมอ (ดู computeSchedule) จึงล็อกไม่ให้แก้เอง
+    const isRollup = !!t._rollup;
     const pctTd = document.createElement('td'); pctTd.className='pct-cell';
     const pwrap = document.createElement('div'); pwrap.style.cssText='display:flex;align-items:center;height:100%;padding:0 6px;';
     const pr = document.createElement('input'); pr.type='range'; pr.min=0; pr.max=100; pr.step=5; pr.value=t.percent||0;
+    if(isRollup){ pr.disabled = true; pr.title = 'คำนวณอัตโนมัติจากค่าเฉลี่ยของงานย่อย — แก้ % ที่งานย่อยแทน'; }
     const plabel = document.createElement('span'); plabel.className='pct-label'; plabel.textContent=(t.percent||0)+'%';
     const doneBadge = document.createElement('span'); doneBadge.className='done-check'; doneBadge.title='งานนี้เสร็จสมบูรณ์แล้ว'; doneBadge.textContent='✓';
-    pwrap.appendChild(pr); pwrap.appendChild(plabel); pwrap.appendChild(doneBadge); pctTd.appendChild(pwrap);
+    pwrap.appendChild(pr); pwrap.appendChild(plabel); pwrap.appendChild(doneBadge);
+    if(isRollup){ const autoTag = document.createElement('span'); autoTag.className='rollup-tag'; autoTag.title='คำนวณอัตโนมัติจากงานย่อย'; autoTag.textContent='Σ'; pwrap.appendChild(autoTag); }
+    pctTd.appendChild(pwrap);
     tr.appendChild(pctTd);
 
-    // Status — สถานะงาน: ยังไม่เริ่ม / กำลังทำ / เสร็จ / ชะลอ — คุมแยกจาก % เสร็จ
-    // แต่ซิงค์กันในกรณีที่ชัดเจน (ดู syncStatusFromPercent / syncPercentFromStatus)
+    // Status — สถานะงาน: ยังไม่เริ่ม / กำลังทำ / เสร็จ / ชะลอ — คุมแยกจาก % เสร็จ แต่ซิงค์กันใน
+    // กรณีที่ชัดเจน (ดู pr/sel event handlers) — งานหลักแบบรวมยอด (t._rollup) ล็อกไว้เช่นกัน
     const stTd = document.createElement('td'); stTd.className='status-cell';
     const sel = document.createElement('select'); sel.className = 'status-select';
     STATUS_ORDER.forEach(key=>{
       const opt = document.createElement('option'); opt.value = key; opt.textContent = STATUS_META[key].label;
       sel.appendChild(opt);
     });
+    if(isRollup){ sel.disabled = true; sel.title = 'คำนวณอัตโนมัติจากงานย่อย'; }
     stTd.appendChild(sel); tr.appendChild(stTd);
 
     // อัปเดต UI ทั้งหมดของแถวนี้ (ป้าย%, ไอคอน, สี, ตราเสร็จ, สถานะบนแท่งแกนต์) ให้ตรงกับ
@@ -1484,6 +1540,7 @@ function renderTable(){
       if(t.percent>=100) t.status = 'done';
       else if(t.status!=='on_hold') t.status = t.percent>0 ? 'in_progress' : 'not_started';
       refreshRowStatusUI();
+      refreshParentRollup(t); // อัปเดต % ของงานหลักที่คุมงานนี้อยู่ (ถ้ามี) ให้ตรงกันแบบสดๆ
       scheduleCloudPush();
     });
     sel.addEventListener('change', e=>{
@@ -1496,6 +1553,7 @@ function renderTable(){
       }
       // "ชะลอ": ไม่ยุ่งกับ % เสร็จ — คงค่าที่ทำไปแล้วไว้ตามเดิม
       refreshRowStatusUI();
+      refreshParentRollup(t);
       scheduleCloudPush();
     });
 
@@ -1972,8 +2030,11 @@ function renderResourceView(){
 function renderReportView(){
   const el = document.getElementById('reportView');
   const leaves = state.tasks; // every task is independently counted — no aggregation
-  const totalDur = leaves.reduce((s,t)=>s+Math.max(t.duration,0.25),0) || 1;
-  const overallPct = Math.round(leaves.reduce((s,t)=>s+(t.percent||0)*Math.max(t.duration,0.25),0)/totalDur);
+  // งานหลักที่รวมยอด % มาจากงานย่อย (t._rollup) ไม่นับซ้ำในค่าเฉลี่ยรวมของโครงการ — ไม่งั้น
+  // ความคืบหน้าของงานย่อยจะถูกนับสองครั้ง (ทั้งของตัวเองและผ่านค่าเฉลี่ยของงานหลัก)
+  const progressLeaves = leaves.filter(t=>!t._rollup);
+  const totalDur = progressLeaves.reduce((s,t)=>s+Math.max(t.duration,0.25),0) || 1;
+  const overallPct = Math.round(progressLeaves.reduce((s,t)=>s+(t.percent||0)*Math.max(t.duration,0.25),0)/totalDur);
   const criticalCount = leaves.filter(t=>t._critical).length;
   const mainCount = state.tasks.filter(t=>t.level===0).length;
   const milestones = state.tasks.filter(t=>t.milestone);
