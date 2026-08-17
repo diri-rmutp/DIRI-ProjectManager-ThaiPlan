@@ -631,6 +631,9 @@ table#taskTable tbody tr.hold-row{background:color-mix(in srgb, var(--status-war
 table#taskTable tbody tr.hold-row.main-row{background:color-mix(in srgb, var(--status-warning) 18%, var(--header-bg));}
 table#taskTable tbody tr.hold-row:hover{background:color-mix(in srgb, var(--status-warning) 20%, var(--surface-1));}
 table#taskTable tbody tr.hold-row .row-icon{color:var(--status-warning);}
+table#taskTable tbody tr.overdue-row{box-shadow:inset 3px 0 0 var(--status-critical);}
+table#taskTable tbody tr.overdue-row .name-cell{color:var(--status-critical);}
+.overdue-badge{flex:none;color:var(--status-critical);font-size:12px;margin-left:3px;cursor:help;}
 td.status-cell{padding:0 6px;}
 select.status-select{width:100%;height:26px;border-radius:6px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);font-size:11.5px;padding:0 4px;outline:none;}
 select.status-select:focus{box-shadow:0 0 0 1.5px var(--accent);}
@@ -681,6 +684,7 @@ svg#ganttHeaderSvg{display:block;}
 .bar-hold{fill:var(--status-warning);}
 .bar-progress{fill:rgba(0,0,0,0.28);}
 .bar-outline{fill:none;stroke:rgba(11,11,11,0.18);stroke-width:1;}
+.bar-overdue-outline{fill:none;stroke:var(--status-critical);stroke-width:2;stroke-dasharray:3 2;pointer-events:none;}
 .bar-outline.bar-outline-main{stroke:rgba(11,11,11,0.4);stroke-width:1.6;}
 .bar-label{fill:var(--text-primary);font-size:11.5px;dominant-baseline:middle;}
 .bar-label.bar-label-main{font-weight:700;}
@@ -1054,6 +1058,17 @@ function computeSchedule(){
     t.percent = totalW>0 ? Math.round(weighted/totalW) : 0;
     t.status = t.percent>=100 ? 'done' : (t.percent>0 ? 'in_progress' : 'not_started');
   });
+
+  // "เลยกำหนด" — งาน (หลักหรือย่อยก็ได้) ที่วันสิ้นสุดผ่านไปแล้วแต่ยังไม่ถูกทำเครื่องหมายว่า
+  // เสร็จ (ไม่ว่าจะยังไม่เริ่ม, กำลังทำ, หรือชะลออยู่ก็ตาม) — ใช้เตือนเป็นสัญญาณแยกจากสถานะ
+  tasks.forEach(computeOverdueFlag);
+}
+
+function computeOverdueFlag(t){
+  const today = stripTime(new Date());
+  const dueDate = t.milestone ? t._start : t._finish;
+  t._overdue = !!dueDate && dueDate < today && t.status !== 'done';
+  t._overdueDays = t._overdue ? Math.round((today - dueDate)/DAY_MS) : 0;
 }
 
 // อัปเดตแถบ %/สถานะของ "งานหลัก" แบบสดๆ ทันทีที่ลาก % หรือเปลี่ยนสถานะของงานย่อยตัวใดตัวหนึ่ง
@@ -1071,6 +1086,7 @@ function refreshParentRollup(childTask){
   const weighted = children.reduce((s,c)=>s+(c.percent||0)*Math.max(c.duration,0.25),0);
   parent.percent = totalW>0 ? Math.round(weighted/totalW) : 0;
   parent.status = parent.percent>=100 ? 'done' : (parent.percent>0 ? 'in_progress' : 'not_started');
+  computeOverdueFlag(parent);
   const parentRow = document.querySelector('#taskTableBody tr[data-id="'+parent.id+'"]');
   if(parentRow){
     const pr2 = parentRow.querySelector('td.pct-cell input[type=range]');
@@ -1078,12 +1094,15 @@ function refreshParentRollup(childTask){
     const doneBadge2 = parentRow.querySelector('td.pct-cell .done-check');
     const sel2 = parentRow.querySelector('select.status-select');
     const icon2 = parentRow.querySelector('.row-icon');
+    const warnBadge2 = parentRow.querySelector('.overdue-badge');
     if(pr2) pr2.value = parent.percent;
     if(plabel2) plabel2.textContent = parent.percent+'%';
     if(doneBadge2) doneBadge2.style.display = parent.status==='done' ? '' : 'none';
     if(sel2){ sel2.value = parent.status; sel2.className = 'status-select st-'+parent.status; }
     if(icon2 && !parent.milestone) icon2.textContent = STATUS_META[parent.status].icon;
+    if(warnBadge2) warnBadge2.style.display = parent._overdue ? '' : 'none';
     parentRow.classList.toggle('done-row', parent.status==='done');
+    parentRow.classList.toggle('overdue-row', !!parent._overdue);
   }
   updateGanttProgress(parent.id, parent.percent, parent.status);
 }
@@ -1093,7 +1112,10 @@ function seedSampleProject(){
   const today = stripTime(new Date());
   const wd = today.getDay();
   const daysUntilMonday = (8 - wd) % 7; // 0 if already Monday
-  const mon = addDays(today, daysUntilMonday);
+  // เริ่มโครงการตัวอย่างย้อนหลังไป 2 สัปดาห์ (แทนที่จะเริ่มวันนี้) เพื่อให้ตัวอย่างมีทั้งงาน
+  // ที่เสร็จตรงเวลา, งานที่ "เลยกำหนด" แล้วยังไม่เสร็จ (โชว์ตัวชี้วัดเลยกำหนดให้เห็นจริง),
+  // และงานที่ยังไม่ถึงกำหนดในอนาคต ครบทุกกรณีในไฟล์ตัวอย่างเดียว
+  const mon = addDays(today, daysUntilMonday - 14);
   state.projectStart = toISO(mon);
 
   const somchai = ensureResource('สมชาย ใจดี');
@@ -1425,7 +1447,7 @@ function renderTable(){
     const isMain = t.level===0;
     const tr = document.createElement('tr');
     tr.dataset.id = t.id;
-    tr.className = (isMain?'main-row ':'') + (t.status==='done'?'done-row ':'') + (t.status==='on_hold'?'hold-row ':'') + (t._critical && state.showCriticalPath?'critical-row ':'') + (t.id===state.selectedTaskId?'selected':'');
+    tr.className = (isMain?'main-row ':'') + (t.status==='done'?'done-row ':'') + (t.status==='on_hold'?'hold-row ':'') + (t._overdue?'overdue-row ':'') + (t._critical && state.showCriticalPath?'critical-row ':'') + (t.id===state.selectedTaskId?'selected':'');
     tr.addEventListener('click', ()=>selectTask(t.id));
 
     // WBS
@@ -1437,9 +1459,12 @@ function renderTable(){
     wrap.style.paddingLeft = (t.level*16)+'px';
     const icon = document.createElement('span'); icon.className='row-icon';
     icon.textContent = t.milestone ? '◆' : STATUS_META[t.status].icon;
+    const warnBadge = document.createElement('span'); warnBadge.className='overdue-badge'; warnBadge.textContent='⚠';
+    warnBadge.title = t._overdue ? `เลยกำหนดมาแล้ว ${t._overdueDays} วัน` : '';
+    warnBadge.style.display = t._overdue ? '' : 'none';
     const inp = document.createElement('input'); inp.className='cell-input'; inp.value=t.name; inp.spellcheck=false;
     inp.addEventListener('input', e=>{ t.name = e.target.value; updateGanttLabel(t.id, e.target.value); scheduleCloudPush(); });
-    wrap.appendChild(icon); wrap.appendChild(inp);
+    wrap.appendChild(icon); wrap.appendChild(warnBadge); wrap.appendChild(inp);
     nameTd.appendChild(wrap); tr.appendChild(nameTd);
 
     // Duration — editable for every non-milestone task
@@ -1521,6 +1546,7 @@ function renderTable(){
     // อัปเดต UI ทั้งหมดของแถวนี้ (ป้าย%, ไอคอน, สี, ตราเสร็จ, สถานะบนแท่งแกนต์) ให้ตรงกับ
     // t.percent / t.status ปัจจุบัน — เรียกทุกครั้งที่ผู้ใช้แก้ % หรือเปลี่ยนสถานะ
     function refreshRowStatusUI(){
+      computeOverdueFlag(t); // สถานะเปลี่ยน (เช่นเป็น "เสร็จ") อาจทำให้หายเลยกำหนดได้ทันที
       pr.value = t.percent||0;
       plabel.textContent = (t.percent||0)+'%';
       doneBadge.style.display = t.status==='done' ? '' : 'none';
@@ -1528,6 +1554,9 @@ function renderTable(){
       sel.className = 'status-select st-'+t.status;
       tr.classList.toggle('done-row', t.status==='done');
       tr.classList.toggle('hold-row', t.status==='on_hold');
+      tr.classList.toggle('overdue-row', !!t._overdue);
+      warnBadge.style.display = t._overdue ? '' : 'none';
+      warnBadge.title = t._overdue ? `เลยกำหนดมาแล้ว ${t._overdueDays} วัน` : '';
       icon.textContent = t.milestone ? '◆' : STATUS_META[t.status].icon;
       updateGanttProgress(t.id, t.percent, t.status);
     }
@@ -1629,6 +1658,8 @@ function updateGanttProgress(id, pct, status){
   const full = document.getElementById('bar-full-'+id);
   const check = document.getElementById('bar-check-'+id);
   const label = document.getElementById('bar-label-'+id);
+  const overdueMark = document.getElementById('bar-overdue-'+id);
+  const task = taskById(id);
   if(!full) return;
   const done = status==='done';
   const isBracket = full.classList.contains('bar-bracket');
@@ -1645,9 +1676,9 @@ function updateGanttProgress(id, pct, status){
     const cls = label.getAttribute('class').replace(/\s*bar-label-done\b/,'');
     label.setAttribute('class', cls + (done?' bar-label-done':''));
   }
+  if(overdueMark) overdueMark.style.display = (task && task._overdue) ? '' : 'none';
   // อัปเดตข้อความ tooltip ให้ตรงกับ % และสถานะล่าสุด (กันข้อมูลค้างตอนลากแถบ % แบบสดๆ)
   const titleEl = document.getElementById('bar-title-'+id);
-  const task = taskById(id);
   if(titleEl && task) titleEl.textContent = taskTooltipText(task);
 }
 
@@ -1797,6 +1828,7 @@ function taskTooltipText(t){
   const resNames = (t.resourceIds||[]).map(resourceName).filter(Boolean);
   if(resNames.length) lines.push('ผู้รับผิดชอบ: ' + resNames.join(', '));
   if(t.predecessors) lines.push('งานก่อนหน้า: ' + t.predecessors);
+  if(t._overdue) lines.push('⚠ เลยกำหนดมาแล้ว ' + t._overdueDays + ' วัน');
   if(state.showCriticalPath && t._critical) lines.push('⚠ อยู่บนเส้นทางวิกฤต (Critical Path)');
   return lines.join('\n');
 }
@@ -1873,6 +1905,10 @@ function renderGanttBody(){
       g.appendChild(poly);
       const label = document.createElementNS(ns,'text'); label.setAttribute('id','bar-label-'+t.id); label.setAttribute('x', cx+s+6); label.setAttribute('y', cy); label.setAttribute('class','bar-label'+(isMain?' bar-label-main':''));
       label.textContent = t.name; g.appendChild(label);
+      const oMark = document.createElementNS(ns,'polygon'); oMark.setAttribute('id','bar-overdue-'+t.id);
+      oMark.setAttribute('points', `${cx},${cy-s-3} ${cx+s+3},${cy} ${cx},${cy+s+3} ${cx-s-3},${cy}`);
+      oMark.setAttribute('class','bar-overdue-outline'); oMark.style.display = t._overdue ? '' : 'none';
+      g.appendChild(oMark);
     } else if(isMain){
       // Main (top-level, non-indented) tasks render as a classic "summary
       // bar" bracket: a flat top with a solid pointed tail dropping down at
@@ -1901,6 +1937,10 @@ function renderGanttBody(){
       check.dataset.wideok = (w>=16) ? '1':'0';
       check.style.display = (done && w>=16) ? '' : 'none';
       check.textContent = '✓'; g.appendChild(check);
+      const oMark = document.createElementNS(ns,'polygon'); oMark.setAttribute('id','bar-overdue-'+t.id);
+      oMark.setAttribute('points', bracket.getAttribute('points'));
+      oMark.setAttribute('class','bar-overdue-outline'); oMark.style.display = t._overdue ? '' : 'none';
+      g.appendChild(oMark);
     } else {
       const x1 = dateToX(t._start), x2 = dateToX(addDays(t._finish,1));
       const w = Math.max(x2-x1, 4);
@@ -1923,6 +1963,10 @@ function renderGanttBody(){
       check.dataset.wideok = (w>=16) ? '1':'0';
       check.style.display = (done && w>=16) ? '' : 'none';
       check.textContent = '✓'; g.appendChild(check);
+      const oMark = document.createElementNS(ns,'rect'); oMark.setAttribute('id','bar-overdue-'+t.id);
+      oMark.setAttribute('x',x1); oMark.setAttribute('y',y); oMark.setAttribute('width',w); oMark.setAttribute('height',barH); oMark.setAttribute('rx',4);
+      oMark.setAttribute('class','bar-overdue-outline'); oMark.style.display = t._overdue ? '' : 'none';
+      g.appendChild(oMark);
     }
     svg.appendChild(g);
   });
